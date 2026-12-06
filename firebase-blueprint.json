@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "Post": {
+      "title": "Publication Post",
+      "description": "An authored article, short story, or philosophical essay.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 180, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["article", "story", "philosophy"] },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "content": { "type": "string", "minLength": 20, "maxLength": 30000 },
+        "coverImage": { "type": "string", "maxLength": 300000 },
+        "coverCaption": { "type": "string", "maxLength": 240 },
+        "featured": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "readingTimeMin": { "type": "integer" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "slug",
+        "category",
+        "excerpt",
+        "content",
+        "coverImage",
+        "coverCaption",
+        "featured",
+        "published",
+        "readingTimeMin",
+        "authorId",
+        "authorName",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "Post Like",
+      "description": "Tracks a user's like on a publication.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "Comment": {
+      "title": "Post Comment",
+      "description": "Reader comment or reply on a publication.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 300000 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "replyToName": { "type": "string", "maxLength": 100 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "edited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId",
+        "postTitle",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "parentId",
+        "replyToName",
+        "content",
+        "edited",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserCommentIndex": {
+      "title": "User Comment Index",
+      "description": "User-owned index of their own comments for profile management.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "postId", "postTitle", "authorId", "content", "createdAt", "updatedAt"]
+    },
+    "Discussion": {
+      "title": "Community Discussion Topic",
+      "description": "Open discussion thread created by visitors or the author.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "tag": { "type": "string", "enum": ["thought", "question", "books", "life"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 300000 },
+        "repliesCount": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "body",
+        "tag",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "repliesCount",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiscussionMessage": {
+      "title": "Discussion Message",
+      "description": "Message inside a community discussion thread.",
+      "type": "object",
+      "properties": {
+        "topicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 300000 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToName": { "type": "string", "maxLength": 100 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "topicId",
+        "authorId",
+        "authorName",
+        "authorAvatar",
+        "replyToId",
+        "replyToName",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "Public User Profile",
+      "description": "Non-PII public reader profile (display name, bio, avatar).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "avatarUrl": { "type": "string", "maxLength": 300000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "bio", "avatarUrl", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "Private User Info",
+      "description": "PII isolated user document containing email and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "notifyOnReplies": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "notifyOnReplies", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Saved Bookmark",
+      "description": "A user's bookmarked publication.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "postCategory": { "type": "string", "enum": ["article", "story", "philosophy"] },
+        "postExcerpt": { "type": "string", "maxLength": 500 },
+        "postCoverImage": { "type": "string", "maxLength": 300000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "postTitle", "postCategory", "postExcerpt", "postCoverImage", "createdAt"]
+    },
+    "Notification": {
+      "title": "User Notification",
+      "description": "Notification of a new comment or reply.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["comment", "reply", "discussion_reply"] },
+        "targetType": { "type": "string", "enum": ["post", "discussion"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "snippet": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientId",
+        "senderId",
+        "senderName",
+        "type",
+        "targetType",
+        "targetId",
+        "targetTitle",
+        "snippet",
+        "read",
+        "createdAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "Site Settings",
+      "description": "Author's editorial greeting, bio, manifesto, and site title.",
+      "type": "object",
+      "properties": {
+        "siteTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "siteSubtitle": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "heroGreeting": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorBio": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "authorManifesto": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "authorAvatar": { "type": "string", "maxLength": 300000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteTitle",
+        "siteSubtitle",
+        "heroGreeting",
+        "authorName",
+        "authorBio",
+        "authorManifesto",
+        "authorAvatar",
+        "updatedAt"
+      ]
+    },
+    "SiteLink": {
+      "title": "Personal Author Link",
+      "description": "Social link or contact entry for the author.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["social", "contact", "project"] },
+        "order": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "url", "description", "category", "order", "active", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Published and draft articles, short stories, and philosophical essays."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Per-user likes on a specific publication."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments and threaded replies on a specific publication."
+    },
+    "/discussions/{topicId}": {
+      "schema": { "$ref": "#/entities/Discussion" },
+      "description": "Community discussion topics."
+    },
+    "/discussions/{topicId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DiscussionMessage" },
+      "description": "Messages and replies within a community discussion."
+    },
+    "/userProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public reader profile metadata without PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Private PII and user notification preferences."
+    },
+    "/users/{userId}/bookmarks/{postId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Reader's saved favorite publications."
+    },
+    "/users/{userId}/myComments/{commentId}": {
+      "schema": { "$ref": "#/entities/UserCommentIndex" },
+      "description": "User's own comments index for profile management."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Comment and reply notifications for a user."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global author biography, greeting, and site configuration."
+    },
+    "/siteLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/SiteLink" },
+      "description": "Author's personal links, social profiles, and contacts."
+    }
+  }
+}
