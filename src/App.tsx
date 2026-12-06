@@ -23,11 +23,14 @@ import { ProfileView } from './components/ProfileView';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   DEFAULT_SITE_SETTINGS,
+  GENERATED_IMAGES,
+  LEGACY_AUTHOR_PORTRAIT,
   STARTER_DISCUSSIONS,
   STARTER_LINKS,
   STARTER_POSTS,
 } from './data/starterContent';
 import { OperationType, db, handleFirestoreError } from './lib/firebase';
+import { toDate } from './lib/utils';
 import {
   Discussion,
   PageRoute,
@@ -41,6 +44,7 @@ function AppShell() {
     user,
     authReady,
     isAdmin,
+    profile,
     bookmarks,
     signInWithGoogle,
     authError,
@@ -60,6 +64,7 @@ function AppShell() {
   const [discussionsLoaded, setDiscussionsLoaded] = useState(false);
 
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [settingsDocExists, setSettingsDocExists] = useState(false);
   const [firestoreLinks, setFirestoreLinks] = useState<SiteLink[]>([]);
   const [linksLoaded, setLinksLoaded] = useState(false);
 
@@ -80,11 +85,7 @@ function AppShell() {
           id: d.id,
           ...(d.data() as Omit<Post, 'id'>),
         }));
-        items.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tB - tA;
-        });
+        items.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
         setFirestorePosts(items);
         setPostsLoaded(true);
       },
@@ -115,11 +116,7 @@ function AppShell() {
           id: d.id,
           ...(d.data() as Omit<Discussion, 'id'>),
         }));
-        items.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tB - tA;
-        });
+        items.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
         setFirestoreDiscussions(items);
         setDiscussionsLoaded(true);
       },
@@ -141,8 +138,17 @@ function AppShell() {
       doc(db, 'siteSettings', 'main'),
       (snap) => {
         if (snap.exists()) {
-          setSettings(snap.data() as SiteSettings);
+          const data = snap.data() as SiteSettings;
+          setSettingsDocExists(true);
+          setSettings({
+            ...data,
+            authorAvatar:
+              data.authorAvatar === LEGACY_AUTHOR_PORTRAIT
+                ? GENERATED_IMAGES.authorPortrait
+                : data.authorAvatar,
+          });
         } else {
+          setSettingsDocExists(false);
           setSettings(DEFAULT_SITE_SETTINGS);
         }
       },
@@ -203,12 +209,55 @@ function AppShell() {
     [allPosts]
   );
 
+  const effectiveSettings = useMemo<SiteSettings>(() => {
+    const baseAvatar =
+      settings.authorAvatar === LEGACY_AUTHOR_PORTRAIT
+        ? GENERATED_IMAGES.authorPortrait
+        : settings.authorAvatar;
+
+    if (isAdmin && profile) {
+      const profileUpdatedMs = toDate(profile.updatedAt).getTime();
+      const settingsUpdatedMs = toDate(settings.updatedAt).getTime();
+      if (!settingsDocExists || profileUpdatedMs > settingsUpdatedMs + 1500) {
+        const profileAvatar =
+          profile.avatarUrl === LEGACY_AUTHOR_PORTRAIT
+            ? GENERATED_IMAGES.authorPortrait
+            : profile.avatarUrl;
+        return {
+          ...settings,
+          authorName: profile.displayName || settings.authorName,
+          authorAvatar: profileAvatar,
+        };
+      }
+    }
+
+    return {
+      ...settings,
+      authorAvatar: baseAvatar,
+    };
+  }, [settings, settingsDocExists, isAdmin, profile]);
+
   const allDiscussions = useMemo(() => {
     if (discussionsLoaded && firestoreDiscussions.length > 0) {
-      return firestoreDiscussions;
+      return firestoreDiscussions.map((d) => ({
+        ...d,
+        authorAvatar:
+          d.authorAvatar === LEGACY_AUTHOR_PORTRAIT
+            ? effectiveSettings.authorAvatar || GENERATED_IMAGES.authorPortrait
+            : d.authorAvatar,
+      }));
     }
-    return STARTER_DISCUSSIONS;
-  }, [firestoreDiscussions, discussionsLoaded]);
+    return STARTER_DISCUSSIONS.map((d) => ({
+      ...d,
+      authorName: effectiveSettings.authorName || d.authorName,
+      authorAvatar: effectiveSettings.authorAvatar || GENERATED_IMAGES.authorPortrait,
+    }));
+  }, [
+    firestoreDiscussions,
+    discussionsLoaded,
+    effectiveSettings.authorAvatar,
+    effectiveSettings.authorName,
+  ]);
 
   const allLinks = useMemo(() => {
     if (linksLoaded && firestoreLinks.length > 0) {
@@ -237,6 +286,9 @@ function AppShell() {
   const handleNavigate = (nextRoute: PageRoute) => {
     if (nextRoute !== 'post') {
       setPreviousRoute(nextRoute);
+    }
+    if (nextRoute !== 'admin') {
+      setEditingPostFromReader(null);
     }
     if (nextRoute !== 'topic' && nextRoute !== 'discussions') {
       setSelectedTopicId(null);
@@ -301,7 +353,7 @@ function AppShell() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F9F9F7] text-[#141413] dark:bg-[#111210] dark:text-[#ECECE8]">
       <Header
-        siteTitle={settings.siteTitle}
+        siteTitle={effectiveSettings.siteTitle}
         currentRoute={route}
         onNavigate={handleNavigate}
       />
@@ -330,7 +382,7 @@ function AppShell() {
       <main className="flex-1 max-w-[1200px] w-full mx-auto px-5 sm:px-8">
         {route === 'home' && (
           <HomeView
-            settings={settings}
+            settings={effectiveSettings}
             posts={publicPosts}
             bookmarkedIds={bookmarkedIds}
             onOpenPost={handleOpenPost}
@@ -375,6 +427,7 @@ function AppShell() {
         {route === 'post' && selectedPost && (
           <PostReaderView
             post={selectedPost}
+            settings={effectiveSettings}
             isBookmarked={bookmarkedIds.has(selectedPost.id)}
             onToggleBookmark={handleToggleBookmark}
             onBack={() => setRoute(previousRoute === 'post' ? 'home' : previousRoute)}
@@ -389,18 +442,21 @@ function AppShell() {
         {route === 'discussions' && (
           <DiscussionsView
             discussions={allDiscussions}
+            settings={effectiveSettings}
+            hasFirestoreDiscussions={firestoreDiscussions.length > 0}
             selectedTopicId={selectedTopicId}
             onSelectTopic={setSelectedTopicId}
           />
         )}
 
         {route === 'links' && (
-          <LinksView settings={settings} links={allLinks} />
+          <LinksView settings={effectiveSettings} links={allLinks} />
         )}
 
         {route === 'profile' && (
           <ProfileView
             posts={allPosts}
+            settings={effectiveSettings}
             onOpenPost={handleOpenPost}
             onOpenTopic={handleOpenTopic}
             onNavigate={handleNavigate}
@@ -411,19 +467,22 @@ function AppShell() {
           <AdminStudioView
             posts={allPosts}
             hasFirestorePosts={firestorePosts.length > 0}
-            settings={settings}
+            hasFirestoreLinks={firestoreLinks.length > 0}
+            hasFirestoreDiscussions={firestoreDiscussions.length > 0}
+            settings={effectiveSettings}
             links={allLinks}
             discussions={allDiscussions}
             initialEditPost={editingPostFromReader}
             onClearInitialEdit={() => setEditingPostFromReader(null)}
             onOpenPost={handleOpenPost}
+            onOpenTopic={handleOpenTopic}
           />
         )}
       </main>
 
       <Footer
-        siteTitle={settings.siteTitle}
-        authorName={settings.authorName}
+        siteTitle={effectiveSettings.siteTitle}
+        authorName={effectiveSettings.authorName}
         onNavigate={handleNavigate}
       />
     </div>

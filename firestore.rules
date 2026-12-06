@@ -256,6 +256,28 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPostAttachment(data, postId) {
+      return data.keys().hasAll([
+          'postId', 'kind', 'name', 'mimeType', 'sizeBytes',
+          'dataUrl', 'externalUrl', 'caption', 'order', 'authorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'postId', 'kind', 'name', 'mimeType', 'sizeBytes',
+          'dataUrl', 'externalUrl', 'caption', 'order', 'authorId', 'createdAt'
+        ]) &&
+        data.postId is string && data.postId == postId &&
+        data.kind in ['image', 'file'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+        data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 600000 &&
+        data.dataUrl is string && data.dataUrl.size() <= 750000 &&
+        data.externalUrl is string && data.externalUrl.size() <= 500 &&
+        data.caption is string && data.caption.size() <= 240 &&
+        data.order is int && data.order >= 0 && data.order <= 100 &&
+        data.authorId is string && isValidId(data.authorId) &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /posts/{postId} {
@@ -351,6 +373,29 @@ service cloud.firestore {
           isValidId(postId) &&
           isValidId(commentId) &&
           (isOwner(existing().authorId) || isAdmin());
+      }
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(postId) && isValidId(attachmentId) &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.published == true || isAdmin());
+        allow list: if existing().postId == postId &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.published == true || isAdmin());
+        allow create: if isAdmin() &&
+          isValidId(postId) &&
+          isValidId(attachmentId) &&
+          isValidPostAttachment(incoming(), postId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow update: if isAdmin() &&
+          isValidId(postId) &&
+          isValidId(attachmentId) &&
+          isValidPostAttachment(incoming(), postId) &&
+          incoming().postId == existing().postId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'order', 'name']);
+        allow delete: if isAdmin() && isValidId(postId) && isValidId(attachmentId);
       }
     }
 

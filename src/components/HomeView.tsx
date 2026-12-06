@@ -294,32 +294,24 @@ export function HomeView({
 
       {/* Curatorial Author & Community Block */}
       <section className="border-t border-stone-200 dark:border-stone-800 pt-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-10">
-          <div className="lg:col-span-4">
-            <div className="aspect-square max-w-[300px] mx-auto lg:mx-0 rounded-xl overflow-hidden border border-stone-200 dark:border-stone-800 bg-stone-100 dark:bg-stone-900">
-              <ResilientImage
-                src={settings.authorAvatar || GENERATED_IMAGES.authorPortrait}
-                alt={settings.authorName}
-                fallbackTitle={settings.authorName}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </div>
-
-          <div className="lg:col-span-8 space-y-5">
+        <div className="bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          <div className="lg:col-span-5 space-y-4">
             <p className="text-xs tracking-[0.14em] uppercase text-stone-500 dark:text-stone-400">
               Об авторе и идее площадки
             </p>
-            <h2 className="font-serif text-3xl font-semibold text-[#141413] dark:text-[#ECECE8]">
+            <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#141413] dark:text-[#ECECE8]">
               {settings.authorName}
             </h2>
-            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
-              {settings.authorBio}
-            </p>
             <p className="font-serif italic text-xl text-stone-700 dark:text-stone-300 leading-relaxed pt-1">
               «{settings.authorManifesto}»
             </p>
-            <div className="flex flex-wrap items-center gap-4 pt-2">
+          </div>
+
+          <div className="lg:col-span-7 space-y-6">
+            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
+              {settings.authorBio}
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => onNavigate('discussions')}

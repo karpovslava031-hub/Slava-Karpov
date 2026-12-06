@@ -1,11 +1,14 @@
 import { Discussion, Post, SiteLink, SiteSettings } from '../types';
 
+export const LEGACY_AUTHOR_PORTRAIT =
+  '/src/assets/images/author_editorial_portrait_1796570278800.jpg';
+
 export const GENERATED_IMAGES = {
   heroDesk: '/src/assets/images/hero_literary_desk_1796570277438.jpg',
   silenceCourtyard: '/src/assets/images/article_architecture_silence_1796570277244.jpg',
   nightTrain: '/src/assets/images/story_night_train_1796570278020.jpg',
   philosophyStillLife: '/src/assets/images/philosophy_still_life_1796570278004.jpg',
-  authorPortrait: '/src/assets/images/author_editorial_portrait_1796570278800.jpg',
+  authorPortrait: '/src/assets/images/author_portrait_male_1796574860032.jpg',
 };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {

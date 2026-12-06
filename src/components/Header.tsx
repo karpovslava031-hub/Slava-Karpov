@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PageRoute } from '../types';
+import { Avatar } from './ResilientImage';
 
 interface HeaderProps {
   siteTitle: string;
@@ -10,7 +11,7 @@ interface HeaderProps {
 }
 
 export function Header({ siteTitle, currentRoute, onNavigate }: HeaderProps) {
-  const { user, unreadCount, signInWithGoogle } = useAuth();
+  const { user, profile, unreadCount, signInWithGoogle } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems: { route: PageRoute; label: string }[] = [
@@ -71,9 +72,14 @@ export function Header({ siteTitle, currentRoute, onNavigate }: HeaderProps) {
             <button
               type="button"
               onClick={() => handleNav('profile')}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+              className="hidden sm:inline-flex items-center justify-center gap-2 pl-2 pr-3.5 py-1.5 text-xs font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
             >
-              {unreadCount > 0 ? `Кабинет · ${unreadCount}` : 'Кабинет'}
+              <Avatar
+                src={profile?.avatarUrl || ''}
+                name={profile?.displayName || user.displayName || 'Читатель'}
+                size="xs"
+              />
+              <span>{unreadCount > 0 ? `Кабинет · ${unreadCount}` : 'Кабинет'}</span>
             </button>
           ) : (
             <button
@@ -129,9 +135,14 @@ export function Header({ siteTitle, currentRoute, onNavigate }: HeaderProps) {
               <button
                 type="button"
                 onClick={() => handleNav('profile')}
-                className="w-full py-2.5 px-4 text-sm font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210]"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210]"
               >
-                {unreadCount > 0 ? `Кабинет · ${unreadCount}` : 'Кабинет'}
+                <Avatar
+                  src={profile?.avatarUrl || ''}
+                  name={profile?.displayName || user.displayName || 'Читатель'}
+                  size="xs"
+                />
+                <span>{unreadCount > 0 ? `Кабинет · ${unreadCount}` : 'Кабинет'}</span>
               </button>
             ) : (
               <button

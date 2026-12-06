@@ -1,6 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
+import { GENERATED_IMAGES, LEGACY_AUTHOR_PORTRAIT } from '../data/starterContent';
 import { getInitials, isValidImageSrc } from '../lib/utils';
+
+function resolveImageSrc(src?: string): string | undefined {
+  if (!src) return src;
+  if (src === LEGACY_AUTHOR_PORTRAIT) {
+    return GENERATED_IMAGES.authorPortrait;
+  }
+  return src;
+}
 
 interface ResilientImageProps {
   src?: string;
@@ -15,9 +24,14 @@ export function ResilientImage({
   className = '',
   fallbackTitle,
 }: ResilientImageProps) {
+  const resolvedSrc = resolveImageSrc(src);
   const [failed, setFailed] = useState(false);
 
-  if (!src || !isValidImageSrc(src) || failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  if (!resolvedSrc || !isValidImageSrc(resolvedSrc) || failed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-stone-100 dark:bg-stone-900 text-stone-500 dark:text-stone-400 p-6 text-center select-none ${className}`}
@@ -35,7 +49,7 @@ export function ResilientImage({
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
@@ -47,23 +61,30 @@ export function ResilientImage({
 interface AvatarProps {
   src?: string;
   name: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }
 
 export function Avatar({ src, name, size = 'md' }: AvatarProps) {
+  const resolvedSrc = resolveImageSrc(src);
   const [failed, setFailed] = useState(false);
 
-  const dims =
-    size === 'sm'
-      ? 'w-7 h-7 text-[11px]'
-      : size === 'lg'
-        ? 'w-20 h-20 text-xl'
-        : 'w-9 h-9 text-xs';
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
 
-  if (src && isValidImageSrc(src) && !failed) {
+  const dims =
+    size === 'xs'
+      ? 'w-5 h-5 text-[9px]'
+      : size === 'sm'
+        ? 'w-7 h-7 text-[11px]'
+        : size === 'lg'
+          ? 'w-20 h-20 text-xl'
+          : 'w-9 h-9 text-xs';
+
+  if (resolvedSrc && isValidImageSrc(resolvedSrc) && !failed) {
     return (
       <img
-        src={src}
+        src={resolvedSrc}
         alt={name}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}

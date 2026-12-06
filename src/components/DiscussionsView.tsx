@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CornerDownRight,
   MessageSquare,
+  Pencil,
   Pin,
   Plus,
   Search,
@@ -24,23 +25,37 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
+import { STARTER_DISCUSSIONS } from '../data/starterContent';
+import { useLiveProfiles } from '../hooks/useLiveProfiles';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
-import { DISCUSSION_TAG_LABELS, formatRuDateTime, formatRuShortDate } from '../lib/utils';
-import { Discussion, DiscussionMessage, DiscussionTag } from '../types';
+import {
+  DISCUSSION_TAG_LABELS,
+  formatRuDateTime,
+  formatRuShortDate,
+  toDate,
+} from '../lib/utils';
+import { Discussion, DiscussionMessage, DiscussionTag, SiteSettings } from '../types';
 import { Avatar } from './ResilientImage';
 
 interface DiscussionsViewProps {
   discussions: Discussion[];
+  settings: SiteSettings;
+  hasFirestoreDiscussions: boolean;
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string | null) => void;
 }
 
 export function DiscussionsView({
   discussions,
+  settings,
+  hasFirestoreDiscussions,
   selectedTopicId,
   onSelectTopic,
 }: DiscussionsViewProps) {
   const { user, profile, isAdmin, signInWithGoogle } = useAuth();
+  const liveProfiles = useLiveProfiles(
+    useMemo(() => discussions.map((d) => d.authorId), [discussions])
+  );
   const [filterTag, setFilterTag] = useState<'all' | DiscussionTag>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -51,6 +66,7 @@ export function DiscussionsView({
   const [newBody, setNewBody] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
 
   const selectedTopic = useMemo(
     () => discussions.find((d) => d.id === selectedTopicId) || null,
@@ -69,11 +85,13 @@ export function DiscussionsView({
     });
     return [...list].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-      const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-      return tB - tA;
+      return toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime();
     });
   }, [discussions, filterTag, searchQuery]);
+
+  if (fatalError) {
+    throw fatalError;
+  }
 
   const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,7 +118,28 @@ export function DiscussionsView({
     const authorAvatar = (profile?.avatarUrl || '').slice(0, 300000);
 
     try {
-      await setDoc(topicRef, {
+      const batch = writeBatch(db);
+      if (!hasFirestoreDiscussions && isAdmin) {
+        const seedName = (profile?.displayName || settings.authorName || 'Автор').slice(0, 100);
+        const seedAvatar = (profile?.avatarUrl ?? settings.authorAvatar ?? '').slice(0, 300000);
+        for (const starter of STARTER_DISCUSSIONS) {
+          const sRef = doc(collection(db, 'discussions'));
+          batch.set(sRef, {
+            title: starter.title,
+            body: starter.body,
+            tag: starter.tag,
+            authorId: user.uid,
+            authorName: seedName,
+            authorAvatar: seedAvatar,
+            repliesCount: 0,
+            pinned: starter.pinned,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      batch.set(topicRef, {
         title: title.slice(0, 160),
         body: body.slice(0, 4000),
         tag: newTag,
@@ -112,12 +151,19 @@ export function DiscussionsView({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      await batch.commit();
       setNewTitle('');
       setNewBody('');
       setShowCreateForm(false);
       onSelectTopic(topicRef.id);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `discussions/${topicRef.id}`);
+      setFormError('Не удалось создать обсуждение. Попробуйте ещё раз.');
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `discussions/${topicRef.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     } finally {
       setCreating(false);
     }
@@ -129,7 +175,11 @@ export function DiscussionsView({
       await deleteDoc(doc(db, 'discussions', topic.id));
       if (selectedTopicId === topic.id) onSelectTopic(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `discussions/${topic.id}`);
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `discussions/${topic.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -141,7 +191,11 @@ export function DiscussionsView({
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `discussions/${topic.id}`);
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `discussions/${topic.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -149,6 +203,7 @@ export function DiscussionsView({
     return (
       <TopicDetailView
         topic={selectedTopic}
+        settings={settings}
         onBack={() => onSelectTopic(null)}
         onDeleteTopic={() => handleDeleteTopic(selectedTopic)}
         onTogglePin={() => handleTogglePin(selectedTopic)}
@@ -355,8 +410,23 @@ export function DiscussionsView({
               </p>
 
               <div className="pt-2 flex items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400">
-                <Avatar src={topic.authorAvatar} name={topic.authorName} size="sm" />
-                <span>{topic.authorName}</span>
+                {(() => {
+                  const lp = topic.isStarter ? undefined : liveProfiles.get(topic.authorId);
+                  const authorName = topic.isStarter
+                    ? settings.authorName || topic.authorName
+                    : lp?.displayName || topic.authorName;
+                  const authorAvatar = topic.isStarter
+                    ? settings.authorAvatar
+                    : lp
+                      ? lp.avatarUrl
+                      : topic.authorAvatar;
+                  return (
+                    <>
+                      <Avatar src={authorAvatar} name={authorName} size="sm" />
+                      <span>{authorName}</span>
+                    </>
+                  );
+                })()}
               </div>
             </article>
           ))}
@@ -368,6 +438,7 @@ export function DiscussionsView({
 
 interface TopicDetailViewProps {
   topic: Discussion;
+  settings: SiteSettings;
   onBack: () => void;
   onDeleteTopic: () => void;
   onTogglePin: () => void;
@@ -375,18 +446,44 @@ interface TopicDetailViewProps {
 
 function TopicDetailView({
   topic,
+  settings,
   onBack,
   onDeleteTopic,
   onTogglePin,
 }: TopicDetailViewProps) {
   const { user, profile, isAdmin, signInWithGoogle } = useAuth();
   const [messages, setMessages] = useState<DiscussionMessage[]>([]);
+  const liveProfiles = useLiveProfiles(
+    useMemo(
+      () => [topic.authorId, ...messages.map((m) => m.authorId)],
+      [topic.authorId, messages]
+    )
+  );
   const [loading, setLoading] = useState(!topic.isStarter);
   const [messageText, setMessageText] = useState('');
   const [replyTarget, setReplyTarget] = useState<DiscussionMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
+
+  // Edit topic state
+  const [editingTopic, setEditingTopic] = useState(false);
+  const [editTitle, setEditTitle] = useState(topic.title);
+  const [editTag, setEditTag] = useState<DiscussionTag>(topic.tag);
+  const [editBody, setEditBody] = useState(topic.body);
+  const [savingTopic, setSavingTopic] = useState(false);
+
+  // Edit message state
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingMsgText, setEditingMsgText] = useState('');
+  const [savingMsg, setSavingMsg] = useState(false);
+
+  useEffect(() => {
+    setEditTitle(topic.title);
+    setEditTag(topic.tag);
+    setEditBody(topic.body);
+    setEditingTopic(false);
+  }, [topic.id, topic.title, topic.tag, topic.body]);
 
   useEffect(() => {
     if (topic.isStarter) {
@@ -405,11 +502,7 @@ function TopicDetailView({
           id: d.id,
           ...(d.data() as Omit<DiscussionMessage, 'id'>),
         }));
-        list.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tA - tB;
-        });
+        list.sort((a, b) => toDate(a.createdAt).getTime() - toDate(b.createdAt).getTime());
         setMessages(list);
         setLoading(false);
       },
@@ -429,6 +522,43 @@ function TopicDetailView({
   if (fatalError) {
     throw fatalError;
   }
+
+  const handleSaveTopicEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (topic.isStarter) return;
+    const cleanTitle = editTitle.trim();
+    const cleanBody = editBody.trim();
+    if (cleanTitle.length < 3) {
+      setNotice('Заголовок должен содержать не менее 3 символов.');
+      return;
+    }
+    if (cleanBody.length < 5) {
+      setNotice('Текст темы должен содержать не менее 5 символов.');
+      return;
+    }
+
+    setSavingTopic(true);
+    setNotice(null);
+    try {
+      await updateDoc(doc(db, 'discussions', topic.id), {
+        title: cleanTitle.slice(0, 160),
+        body: cleanBody.slice(0, 4000),
+        tag: editTag,
+        updatedAt: serverTimestamp(),
+      });
+      setEditingTopic(false);
+      setNotice('Обсуждение обновлено.');
+    } catch (err) {
+      setNotice('Не удалось сохранить изменения темы.');
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `discussions/${topic.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    } finally {
+      setSavingTopic(false);
+    }
+  };
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -491,9 +621,39 @@ function TopicDetailView({
       setMessageText('');
       setReplyTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `discussions/${topic.id}/messages/${msgRef.id}`);
+      setNotice('Не удалось отправить сообщение.');
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `discussions/${topic.id}/messages/${msgRef.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSaveMessageEdit = async (msg: DiscussionMessage) => {
+    const trimmed = editingMsgText.trim();
+    if (!trimmed || savingMsg) return;
+    setSavingMsg(true);
+    setNotice(null);
+    try {
+      await updateDoc(doc(db, 'discussions', topic.id, 'messages', msg.id), {
+        content: trimmed.slice(0, 2000),
+        updatedAt: serverTimestamp(),
+      });
+      setEditingMsgId(null);
+      setEditingMsgText('');
+      setNotice('Сообщение обновлено.');
+    } catch (err) {
+      setNotice('Не удалось обновить сообщение.');
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `discussions/${topic.id}/messages/${msg.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    } finally {
+      setSavingMsg(false);
     }
   };
 
@@ -507,11 +667,15 @@ function TopicDetailView({
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `discussions/${topic.id}/messages/${msg.id}`);
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `discussions/${topic.id}/messages/${msg.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
-  const canDeleteTopic = !topic.isStarter && (user?.uid === topic.authorId || isAdmin);
+  const canManageTopic = !topic.isStarter && (user?.uid === topic.authorId || isAdmin);
 
   return (
     <div className="max-w-3xl mx-auto py-8 sm:py-12 space-y-10">
@@ -525,7 +689,7 @@ function TopicDetailView({
           <span>Ко всем обсуждениям</span>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {isAdmin && !topic.isStarter && (
             <button
               type="button"
@@ -536,42 +700,143 @@ function TopicDetailView({
               <span>{topic.pinned ? 'Открепить' : 'Закрепить'}</span>
             </button>
           )}
-          {canDeleteTopic && (
-            <button
-              type="button"
-              onClick={onDeleteTopic}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Удалить тему</span>
-            </button>
+          {canManageTopic && (
+            <>
+              <button
+                type="button"
+                onClick={() => setEditingTopic((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{editingTopic ? 'Отменить правку' : 'Изменить тему'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDeleteTopic}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Удалить тему</span>
+              </button>
+            </>
           )}
         </div>
       </div>
 
       {/* Topic Header */}
-      <div className="bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-8 space-y-5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-          <span className="font-medium text-[#1B4332] dark:text-[#8BA89A]">
-            {DISCUSSION_TAG_LABELS[topic.tag]}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>{formatRuDateTime(topic.createdAt)}</span>
+      {editingTopic ? (
+        <form
+          onSubmit={handleSaveTopicEdit}
+          className="bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-8 space-y-4"
+        >
+          <h2 className="font-serif text-2xl font-semibold">Редактирование темы</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2 space-y-1.5">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Заголовок темы
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={160}
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#F9F9F7] dark:bg-[#111210] border border-stone-200 dark:border-stone-800"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Направление
+              </label>
+              <select
+                value={editTag}
+                onChange={(e) => setEditTag(e.target.value as DiscussionTag)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#F9F9F7] dark:bg-[#111210] border border-stone-200 dark:border-stone-800"
+              >
+                {(Object.keys(DISCUSSION_TAG_LABELS) as DiscussionTag[]).map((tag) => (
+                  <option key={tag} value={tag}>
+                    {DISCUSSION_TAG_LABELS[tag]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+              Текст темы
+            </label>
+            <textarea
+              rows={4}
+              required
+              minLength={5}
+              maxLength={4000}
+              value={editBody}
+              onChange={(e) => setEditBody(e.target.value)}
+              className="w-full p-3.5 text-sm rounded-lg bg-[#F9F9F7] dark:bg-[#111210] border border-stone-200 dark:border-stone-800"
+            />
+          </div>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTopic(false);
+                setEditTitle(topic.title);
+                setEditTag(topic.tag);
+                setEditBody(topic.body);
+              }}
+              className="px-4 py-2 text-xs text-stone-500 hover:underline cursor-pointer"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              disabled={savingTopic}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210] disabled:opacity-50 cursor-pointer"
+            >
+              {savingTopic ? 'Сохранение...' : 'Сохранить изменения'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+            <span className="font-medium text-[#1B4332] dark:text-[#8BA89A]">
+              {DISCUSSION_TAG_LABELS[topic.tag]}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{formatRuDateTime(topic.createdAt)}</span>
+          </div>
+
+          <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#141413] dark:text-[#ECECE8] [text-wrap:balance]">
+            {topic.title}
+          </h1>
+
+          <p className="text-base text-[#222220] dark:text-[#E0E0DA] leading-relaxed whitespace-pre-wrap">
+            {topic.body}
+          </p>
+
+          <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 flex items-center gap-2.5 text-xs text-stone-600 dark:text-stone-400">
+            {(() => {
+              const lp = topic.isStarter ? undefined : liveProfiles.get(topic.authorId);
+              const topicAuthorName = topic.isStarter
+                ? settings.authorName || topic.authorName
+                : lp?.displayName || topic.authorName;
+              const topicAuthorAvatar = topic.isStarter
+                ? settings.authorAvatar
+                : lp
+                  ? lp.avatarUrl
+                  : topic.authorAvatar;
+              return (
+                <>
+                  <Avatar src={topicAuthorAvatar} name={topicAuthorName} size="sm" />
+                  <span>Автор темы: {topicAuthorName}</span>
+                </>
+              );
+            })()}
+          </div>
         </div>
-
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#141413] dark:text-[#ECECE8] [text-wrap:balance]">
-          {topic.title}
-        </h1>
-
-        <p className="text-base text-[#222220] dark:text-[#E0E0DA] leading-relaxed whitespace-pre-wrap">
-          {topic.body}
-        </p>
-
-        <div className="pt-4 border-t border-stone-200/80 dark:border-stone-800 flex items-center gap-2.5 text-xs text-stone-600 dark:text-stone-400">
-          <Avatar src={topic.authorAvatar} name={topic.authorName} size="sm" />
-          <span>Автор темы: {topic.authorName}</span>
-        </div>
-      </div>
+      )}
 
       {/* Messages */}
       <div className="space-y-6">
@@ -588,7 +853,8 @@ function TopicDetailView({
         ) : (
           <div className="space-y-4">
             {messages.map((msg) => {
-              const canDelete = user?.uid === msg.authorId || isAdmin;
+              const canManageMsg = user?.uid === msg.authorId || isAdmin;
+              const isEditingThis = editingMsgId === msg.id;
               return (
                 <div
                   key={msg.id}
@@ -596,10 +862,19 @@ function TopicDetailView({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 text-xs">
-                      <Avatar src={msg.authorAvatar} name={msg.authorName} size="sm" />
-                      <span className="font-semibold text-[#141413] dark:text-[#ECECE8]">
-                        {msg.authorName}
-                      </span>
+                      {(() => {
+                        const mp = liveProfiles.get(msg.authorId);
+                        const msgAuthorName = mp?.displayName || msg.authorName;
+                        const msgAuthorAvatar = mp ? mp.avatarUrl : msg.authorAvatar;
+                        return (
+                          <>
+                            <Avatar src={msgAuthorAvatar} name={msgAuthorName} size="sm" />
+                            <span className="font-semibold text-[#141413] dark:text-[#ECECE8]">
+                              {msgAuthorName}
+                            </span>
+                          </>
+                        );
+                      })()}
                       {msg.replyToName && (
                         <span className="text-stone-500 dark:text-stone-400">
                           ответ для {msg.replyToName}
@@ -612,30 +887,77 @@ function TopicDetailView({
                     </div>
                   </div>
 
-                  <p className="text-sm text-[#222220] dark:text-[#E0E0DA] leading-relaxed whitespace-pre-wrap">
-                    {msg.content}
-                  </p>
+                  {isEditingThis ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={3}
+                        maxLength={2000}
+                        value={editingMsgText}
+                        onChange={(e) => setEditingMsgText(e.target.value)}
+                        className="w-full p-3 text-sm rounded-lg bg-[#F9F9F7] dark:bg-[#111210] border border-stone-200 dark:border-stone-800"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={savingMsg || !editingMsgText.trim()}
+                          onClick={() => handleSaveMessageEdit(msg)}
+                          className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210] disabled:opacity-50 cursor-pointer"
+                        >
+                          {savingMsg ? 'Сохранение...' : 'Сохранить'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMsgId(null);
+                            setEditingMsgText('');
+                          }}
+                          className="px-3 py-1.5 text-xs text-stone-500 cursor-pointer"
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[#222220] dark:text-[#E0E0DA] leading-relaxed whitespace-pre-wrap">
+                      {msg.content}
+                    </p>
+                  )}
 
-                  <div className="flex items-center gap-4 text-xs text-stone-500 dark:text-stone-400">
-                    <button
-                      type="button"
-                      onClick={() => setReplyTarget(msg)}
-                      className="inline-flex items-center gap-1 hover:text-[#141413] dark:hover:text-[#ECECE8] cursor-pointer"
-                    >
-                      <CornerDownRight className="w-3.5 h-3.5" />
-                      <span>Ответить</span>
-                    </button>
-                    {canDelete && (
+                  {!isEditingThis && (
+                    <div className="flex items-center gap-4 text-xs text-stone-500 dark:text-stone-400">
                       <button
                         type="button"
-                        onClick={() => handleDeleteMessage(msg)}
-                        className="inline-flex items-center gap-1 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                        onClick={() => setReplyTarget(msg)}
+                        className="inline-flex items-center gap-1 hover:text-[#141413] dark:hover:text-[#ECECE8] cursor-pointer"
                       >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Удалить</span>
+                        <CornerDownRight className="w-3.5 h-3.5" />
+                        <span>Ответить</span>
                       </button>
-                    )}
-                  </div>
+                      {canManageMsg && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMsgId(msg.id);
+                              setEditingMsgText(msg.content);
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-[#141413] dark:hover:text-[#ECECE8] cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Редактировать</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(msg)}
+                            className="inline-flex items-center gap-1 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Удалить</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -660,7 +982,7 @@ function TopicDetailView({
           )}
 
           {notice && (
-            <p className="text-xs text-stone-600 dark:text-stone-400 bg-stone-100 dark:bg-stone-900 px-4 py-2.5 rounded-lg">
+            <p className="text-xs text-[#1B4332] dark:text-[#8BA89A] bg-stone-100 dark:bg-stone-900 px-4 py-2.5 rounded-lg">
               {notice}
             </p>
           )}

@@ -225,3 +225,100 @@ export function getInitials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
+
+export function formatFileSize(bytes: number): string {
+  if (bytes <= 0) return 'Ссылка';
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+export function readFileAsDataUrl(file: File, maxBytes = 500000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (file.size > maxBytes) {
+      reject(
+        new Error(
+          `Файл «${file.name}» превышает ${Math.round(maxBytes / 1024)} КБ. Для крупных файлов укажите внешнюю ссылку (например, Яндекс Диск или Google Drive).`
+        )
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Не удалось прочитать выбранный файл.'));
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (result.length > 740000) {
+        reject(new Error('Файл слишком велик для прямого хранения. Используйте внешнюю ссылку.'));
+        return;
+      }
+      resolve(result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function readTextFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Не удалось прочитать текстовый файл.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsText(file, 'UTF-8');
+  });
+}
+
+export function isTextEditableFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    file.type.startsWith('text/') ||
+    /\.(txt|md|markdown|csv|html|htm|json|log)$/i.test(lower)
+  );
+}
+
+export async function extractFileDraft(file: File): Promise<{
+  isText: boolean;
+  suggestedTitle: string;
+  suggestedExcerpt: string;
+  extractedText: string;
+}> {
+  const baseName = file.name.replace(/\.[^.]+$/, '').trim();
+  const suggestedTitle =
+    baseName.length >= 3 ? baseName.slice(0, 180) : 'Материал из файла';
+
+  if (!isTextEditableFile(file)) {
+    return {
+      isText: false,
+      suggestedTitle,
+      suggestedExcerpt: `Документ «${file.name}» готов к чтению и скачиванию.`,
+      extractedText:
+        `Документ «${file.name}» прикреплён к этой публикации. Вы можете скачать файл ниже и ознакомиться с полным содержанием.`,
+    };
+  }
+
+  let raw = (await readTextFile(file)).trim();
+  if (/\.html?$/i.test(file.name)) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(raw, 'text/html');
+    raw = (doc.body?.textContent || raw).trim();
+  }
+
+  const normalized = raw.replace(/\n{3,}/g, '\n\n').slice(0, 30000);
+  const plain = normalized
+    .replace(/^#+\s*/gm, '')
+    .replace(/^>\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const suggestedExcerpt =
+    plain.length >= 10
+      ? plain.slice(0, 220) + (plain.length > 220 ? '…' : '')
+      : 'Материал, загруженный и оформленный из текстового файла.';
+
+  return {
+    isText: true,
+    suggestedTitle,
+    suggestedExcerpt,
+    extractedText: normalized,
+  };
+}
+
+

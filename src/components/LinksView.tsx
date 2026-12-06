@@ -1,8 +1,6 @@
 import { ExternalLink } from 'lucide-react';
-import { GENERATED_IMAGES } from '../data/starterContent';
 import { LINK_CATEGORY_LABELS, sanitizeExternalUrl } from '../lib/utils';
 import { LinkCategory, SiteLink, SiteSettings } from '../types';
-import { ResilientImage } from './ResilientImage';
 
 interface LinksViewProps {
   settings: SiteSettings;
@@ -19,29 +17,16 @@ export function LinksView({ settings, links }: LinksViewProps) {
   return (
     <div className="max-w-4xl mx-auto py-10 sm:py-16 space-y-14">
       {/* Author intro */}
-      <section className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center border-b border-stone-200 dark:border-stone-800 pb-12">
-        <div className="md:col-span-4">
-          <div className="aspect-square max-w-[240px] rounded-xl overflow-hidden border border-stone-200 dark:border-stone-800 bg-stone-100 dark:bg-stone-900">
-            <ResilientImage
-              src={settings.authorAvatar || GENERATED_IMAGES.authorPortrait}
-              alt={settings.authorName}
-              fallbackTitle={settings.authorName}
-              className="w-full h-full object-cover"
-            />
-          </div>
-        </div>
-
-        <div className="md:col-span-8 space-y-4">
-          <p className="text-xs tracking-[0.14em] uppercase text-stone-500 dark:text-stone-400">
-            Личные ссылки и контакты
-          </p>
-          <h1 className="font-serif text-4xl sm:text-5xl font-semibold text-[#141413] dark:text-[#ECECE8]">
-            {settings.authorName}
-          </h1>
-          <p className="text-base text-stone-600 dark:text-stone-400 leading-relaxed">
-            {settings.authorBio}
-          </p>
-        </div>
+      <section className="space-y-4 border-b border-stone-200 dark:border-stone-800 pb-12">
+        <p className="text-xs tracking-[0.14em] uppercase text-stone-500 dark:text-stone-400">
+          Личные ссылки и контакты
+        </p>
+        <h1 className="font-serif text-4xl sm:text-5xl font-semibold text-[#141413] dark:text-[#ECECE8]">
+          {settings.authorName}
+        </h1>
+        <p className="text-base text-stone-600 dark:text-stone-400 leading-relaxed max-w-2xl">
+          {settings.authorBio}
+        </p>
       </section>
 
       {/* Links grouped by category */}

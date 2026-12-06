@@ -31,12 +31,14 @@ import {
   CATEGORY_SHORT_LABELS,
   compressImageFile,
   formatRuDateTime,
+  toDate,
 } from '../lib/utils';
-import { PageRoute, Post, UserCommentIndex } from '../types';
+import { PageRoute, Post, SiteSettings, UserCommentIndex } from '../types';
 import { Avatar } from './ResilientImage';
 
 interface ProfileViewProps {
   posts: Post[];
+  settings: SiteSettings;
   onOpenPost: (post: Post) => void;
   onOpenTopic: (topicId: string) => void;
   onNavigate: (route: PageRoute) => void;
@@ -46,6 +48,7 @@ type ProfileTab = 'account' | 'notifications' | 'bookmarks' | 'comments';
 
 export function ProfileView({
   posts,
+  settings,
   onOpenPost,
   onOpenTopic,
   onNavigate,
@@ -112,11 +115,7 @@ export function ProfileView({
           id: d.id,
           ...(d.data() as Omit<UserCommentIndex, 'id'>),
         }));
-        list.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tB - tA;
-        });
+        list.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
         setMyComments(list);
       },
       (err) => {
@@ -161,6 +160,8 @@ export function ProfileView({
       setAvatarUrl(compressed);
     } catch (err) {
       setProfileNotice(err instanceof Error ? err.message : 'Ошибка загрузки изображения.');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -173,24 +174,43 @@ export function ProfileView({
 
     setSavingProfile(true);
     setProfileNotice(null);
+    const cleanName = displayName.trim().slice(0, 80);
+    const cleanAvatar = avatarUrl.trim().slice(0, 300000);
     const batch = writeBatch(db);
     batch.update(doc(db, 'userProfiles', user.uid), {
-      displayName: displayName.trim().slice(0, 80),
+      displayName: cleanName,
       bio: bio.trim().slice(0, 400),
-      avatarUrl: avatarUrl.trim().slice(0, 300000),
+      avatarUrl: cleanAvatar,
       updatedAt: serverTimestamp(),
     });
     batch.update(doc(db, 'users', user.uid, 'private', 'info'), {
       notifyOnReplies,
       updatedAt: serverTimestamp(),
     });
+    if (isAdmin) {
+      batch.set(doc(db, 'siteSettings', 'main'), {
+        siteTitle: (settings.siteTitle || 'Поля и Заметки').slice(0, 100),
+        siteSubtitle: (settings.siteSubtitle || 'Авторский журнал').slice(0, 300),
+        heroGreeting: (settings.heroGreeting || 'Тексты о тишине').slice(0, 180),
+        authorName: (cleanName || settings.authorName || 'Автор').slice(0, 100),
+        authorBio: (settings.authorBio || 'Личный авторский проект.').slice(0, 2000),
+        authorManifesto: (settings.authorManifesto || 'Письмо как форма внимания.').slice(0, 2000),
+        authorAvatar: cleanAvatar,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     try {
       await batch.commit();
       await refreshProfile();
       setProfileNotice('Профиль успешно обновлён.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `userProfiles/${user.uid}`);
+      setProfileNotice('Не удалось сохранить профиль. Попробуйте ещё раз.');
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `userProfiles/${user.uid}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     } finally {
       setSavingProfile(false);
     }
@@ -202,11 +222,15 @@ export function ProfileView({
         read: true,
       });
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `users/${user.uid}/notifications/${notifId}`
-      );
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.UPDATE,
+          `users/${user.uid}/notifications/${notifId}`
+        );
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -220,7 +244,11 @@ export function ProfileView({
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/notifications`);
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/notifications`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -228,7 +256,11 @@ export function ProfileView({
     try {
       await deleteDoc(doc(db, 'users', user.uid, 'bookmarks', postId));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/bookmarks/${postId}`);
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/bookmarks/${postId}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -250,11 +282,15 @@ export function ProfileView({
       setEditingCommentId(null);
       setEditingCommentText('');
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `users/${user.uid}/myComments/${item.id}`
-      );
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.UPDATE,
+          `users/${user.uid}/myComments/${item.id}`
+        );
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -265,11 +301,15 @@ export function ProfileView({
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.DELETE,
-        `users/${user.uid}/myComments/${item.id}`
-      );
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.DELETE,
+          `users/${user.uid}/myComments/${item.id}`
+        );
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -409,11 +449,21 @@ export function ProfileView({
               <div className="flex gap-2">
                 <input
                   type="text"
+                  readOnly={avatarUrl.startsWith('data:')}
                   value={avatarUrl.startsWith('data:') ? 'Загруженное изображение' : avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
                   placeholder="https://..."
                   className="flex-1 px-3.5 py-2.5 text-sm rounded-lg bg-[#F9F9F7] dark:bg-[#111210] border border-stone-200 dark:border-stone-800 focus:outline-none focus:border-[#1B4332]"
                 />
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setAvatarUrl('')}
+                    className="px-3 py-2 text-xs text-stone-500 rounded-lg border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                  >
+                    Сбросить
+                  </button>
+                )}
                 <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Фото</span>
@@ -425,6 +475,11 @@ export function ProfileView({
                   />
                 </label>
               </div>
+              {isAdmin && (
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Имя и аватар из профиля автоматически обновляют данные автора на всём сайте.
+                </p>
+              )}
             </div>
           </div>
 

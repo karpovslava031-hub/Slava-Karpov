@@ -265,6 +265,37 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["label", "url", "description", "category", "order", "active", "createdAt", "updatedAt"]
+    },
+    "PostAttachment": {
+      "title": "Publication Attachment",
+      "description": "Image or downloadable file attached to a publication.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["image", "file"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sizeBytes": { "type": "integer" },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 240 },
+        "order": { "type": "integer" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId",
+        "kind",
+        "name",
+        "mimeType",
+        "sizeBytes",
+        "dataUrl",
+        "externalUrl",
+        "caption",
+        "order",
+        "authorId",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -279,6 +310,10 @@
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/Comment" },
       "description": "Comments and threaded replies on a specific publication."
+    },
+    "/posts/{postId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/PostAttachment" },
+      "description": "Gallery images and downloadable files attached to a publication."
     },
     "/discussions/{topicId}": {
       "schema": { "$ref": "#/entities/Discussion" },

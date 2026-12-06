@@ -24,6 +24,7 @@ import {
   googleProvider,
   handleFirestoreError,
 } from '../lib/firebase';
+import { toDate } from '../lib/utils';
 import { Bookmark, NotificationItem, PrivateUserInfo, UserProfile } from '../types';
 
 interface AuthContextValue {
@@ -198,6 +199,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
+  // Keep current user's profile live-synced across views
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!authReady || !uid) return;
+
+    const path = `userProfiles/${uid}`;
+    const unsubscribe = onSnapshot(
+      doc(db, 'userProfiles', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setProfile(snap.data() as UserProfile);
+        }
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, path);
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, user?.uid]);
+
   // Subscribe to user's bookmarks when authenticated
   useEffect(() => {
     const uid = user?.uid;
@@ -215,11 +241,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: d.id,
           ...(d.data() as Omit<Bookmark, 'id'>),
         }));
-        items.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tB - tA;
-        });
+        items.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
         setBookmarks(items);
       },
       (err) => {
@@ -251,11 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: d.id,
           ...(d.data() as Omit<NotificationItem, 'id'>),
         }));
-        items.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tB - tA;
-        });
+        items.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
         setNotifications(items);
       },
       (err) => {

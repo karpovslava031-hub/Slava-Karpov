@@ -157,3 +157,19 @@ export interface SiteLink {
   createdAt: Timestamp | Date;
   updatedAt: Timestamp | Date;
 }
+
+export interface PostAttachment {
+  id: string;
+  postId: string;
+  kind: 'image' | 'file';
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+  externalUrl: string;
+  caption: string;
+  order: number;
+  authorId: string;
+  createdAt: Timestamp | Date;
+}
+

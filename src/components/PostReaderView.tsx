@@ -3,11 +3,15 @@ import {
   ArrowLeft,
   Bookmark,
   CornerDownRight,
+  Download,
+  ExternalLink,
+  FileText,
   Heart,
   MessageSquare,
   Pencil,
   Send,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   collection,
@@ -22,18 +26,23 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
+import { useLiveProfiles } from '../hooks/useLiveProfiles';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import {
   CATEGORY_LABELS,
+  formatFileSize,
   formatRuDate,
   formatRuDateTime,
   parseContentBlocks,
+  sanitizeExternalUrl,
+  toDate,
 } from '../lib/utils';
-import { PageRoute, Post, PostComment } from '../types';
+import { PageRoute, Post, PostAttachment, PostComment, SiteSettings } from '../types';
 import { Avatar, ResilientImage } from './ResilientImage';
 
 interface PostReaderViewProps {
   post: Post;
+  settings: SiteSettings;
   isBookmarked: boolean;
   onToggleBookmark: (post: Post) => void;
   onBack: () => void;
@@ -43,6 +52,7 @@ interface PostReaderViewProps {
 
 export function PostReaderView({
   post,
+  settings,
   isBookmarked,
   onToggleBookmark,
   onBack,
@@ -63,6 +73,8 @@ export function PostReaderView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<PostAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<PostAttachment | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
   useEffect(() => {
@@ -122,16 +134,43 @@ export function PostReaderView({
           id: d.id,
           ...(d.data() as Omit<PostComment, 'id'>),
         }));
-        list.sort((a, b) => {
-          const tA = a.createdAt instanceof Date ? a.createdAt.getTime() : a.createdAt.toMillis();
-          const tB = b.createdAt instanceof Date ? b.createdAt.getTime() : b.createdAt.toMillis();
-          return tA - tB;
-        });
+        list.sort((a, b) => toDate(a.createdAt).getTime() - toDate(b.createdAt).getTime());
         setComments(list);
         setCommentsLoading(false);
       },
       (err) => {
         setCommentsLoading(false);
+        try {
+          handleFirestoreError(err, OperationType.LIST, path);
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+
+    return unsubscribe;
+  }, [post.id, post.isStarter]);
+
+  // Subscribe to attached photos & files on Firestore post
+  useEffect(() => {
+    if (post.isStarter) {
+      setAttachments([]);
+      return;
+    }
+
+    const path = `posts/${post.id}/attachments`;
+    const q = query(collection(db, path), where('postId', '==', post.id), limit(30));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<PostAttachment, 'id'>),
+        }));
+        list.sort((a, b) => a.order - b.order);
+        setAttachments(list);
+      },
+      (err) => {
         try {
           handleFirestoreError(err, OperationType.LIST, path);
         } catch (wrapped) {
@@ -189,7 +228,12 @@ export function PostReaderView({
         setLikesCount((c) => c + 1);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `posts/${post.id}/likes/${user.uid}`);
+      setActionNotice('Не удалось обновить отметку.');
+      try {
+        handleFirestoreError(err, OperationType.WRITE, `posts/${post.id}/likes/${user.uid}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     } finally {
       setLikeBusy(false);
     }
@@ -274,7 +318,12 @@ export function PostReaderView({
       setCommentText('');
       setReplyTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `posts/${post.id}/comments/${commentRef.id}`);
+      setActionNotice('Не удалось отправить комментарий.');
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `posts/${post.id}/comments/${commentRef.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -301,7 +350,12 @@ export function PostReaderView({
       setEditingId(null);
       setEditingText('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `posts/${post.id}/comments/${comment.id}`);
+      setActionNotice('Не удалось сохранить изменения комментария.');
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `posts/${post.id}/comments/${comment.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
 
@@ -317,9 +371,34 @@ export function PostReaderView({
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `posts/${post.id}/comments/${comment.id}`);
+      setActionNotice('Не удалось удалить комментарий.');
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `posts/${post.id}/comments/${comment.id}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
     }
   };
+
+  const liveProfiles = useLiveProfiles(
+    useMemo(
+      () => [post.authorId, ...comments.map((c) => c.authorId)],
+      [post.authorId, comments]
+    )
+  );
+
+  const postAuthorProfile = post.isStarter
+    ? undefined
+    : liveProfiles.get(post.authorId);
+  const postAuthorName =
+    postAuthorProfile?.displayName ||
+    (post.isStarter ? settings.authorName : post.authorName) ||
+    settings.authorName;
+  const postAuthorAvatar = post.isStarter
+    ? settings.authorAvatar
+    : postAuthorProfile
+      ? postAuthorProfile.avatarUrl
+      : settings.authorAvatar;
 
   const rootComments = comments.filter((c) => !c.parentId);
   const repliesByParent = useMemo(() => {
@@ -363,7 +442,7 @@ export function PostReaderView({
             <span>Назад</span>
           </button>
 
-          {isAdmin && !post.isStarter && onEditPost && (
+          {isAdmin && onEditPost && (
             <button
               type="button"
               onClick={() => onEditPost(post)}
@@ -390,7 +469,10 @@ export function PostReaderView({
             <span aria-hidden="true">·</span>
             <span>{post.readingTimeMin} мин чтения</span>
             <span aria-hidden="true">·</span>
-            <span>{post.authorName}</span>
+            <span className="inline-flex items-center gap-1.5 text-stone-700 dark:text-stone-300 font-medium">
+              <Avatar src={postAuthorAvatar} name={postAuthorName} size="xs" />
+              <span>{postAuthorName}</span>
+            </span>
           </div>
 
           <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-[1.12] text-[#141413] dark:text-[#ECECE8] [text-wrap:balance]">
@@ -469,6 +551,132 @@ export function PostReaderView({
             );
           })}
         </div>
+
+        {/* Attached Images Gallery */}
+        {attachments.some((a) => a.kind === 'image') && (
+          <section className="max-w-2xl mx-auto pt-6 space-y-4">
+            <h2 className="font-serif text-2xl font-semibold text-[#141413] dark:text-[#ECECE8]">
+              Иллюстрации к материалу
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {attachments
+                .filter((a) => a.kind === 'image')
+                .map((img) => {
+                  const src = img.dataUrl || img.externalUrl;
+                  return (
+                    <figure
+                      key={img.id}
+                      onClick={() => setLightboxImage(img)}
+                      className="group cursor-pointer space-y-2"
+                    >
+                      <div className="aspect-[4/3] rounded-xl overflow-hidden border border-stone-200 dark:border-stone-800 bg-stone-100 dark:bg-stone-900">
+                        <ResilientImage
+                          src={src}
+                          alt={img.caption || img.name}
+                          fallbackTitle={img.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        />
+                      </div>
+                      {(img.caption || img.name) && (
+                        <figcaption className="text-xs font-serif italic text-stone-500 dark:text-stone-400">
+                          {img.caption || img.name}
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })}
+            </div>
+          </section>
+        )}
+
+        {/* Attached Downloadable Files */}
+        {attachments.some((a) => a.kind === 'file') && (
+          <section className="max-w-2xl mx-auto pt-4 space-y-3">
+            <h2 className="font-serif text-2xl font-semibold text-[#141413] dark:text-[#ECECE8]">
+              Прикреплённые файлы
+            </h2>
+            <div className="space-y-2.5">
+              {attachments
+                .filter((a) => a.kind === 'file')
+                .map((file) => {
+                  const isExternal = !file.dataUrl && Boolean(file.externalUrl);
+                  return (
+                    <div
+                      key={file.id}
+                      className="flex items-center justify-between gap-4 p-4 rounded-xl bg-white dark:bg-[#1A1B18] border border-stone-200 dark:border-stone-800"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <FileText className="w-5 h-5 text-[#1B4332] dark:text-[#8BA89A] shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#141413] dark:text-[#ECECE8] truncate">
+                            {file.name}
+                          </p>
+                          <p className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                            {formatFileSize(file.sizeBytes)}
+                            {file.caption ? ` · ${file.caption}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      {isExternal ? (
+                        <a
+                          href={sanitizeExternalUrl(file.externalUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 shrink-0"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Открыть</span>
+                        </a>
+                      ) : (
+                        <a
+                          href={file.dataUrl}
+                          download={file.name}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#1B4332] text-white dark:bg-[#8BA89A] dark:text-[#111210] hover:opacity-90 shrink-0"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Скачать</span>
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
+        )}
+
+        {/* Lightbox for attached images */}
+        {lightboxImage && (
+          <div
+            onClick={() => setLightboxImage(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 sm:p-8"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-4xl w-full bg-[#141413] rounded-xl overflow-hidden border border-stone-800"
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Закрыть просмотр"
+                className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={lightboxImage.dataUrl || lightboxImage.externalUrl}
+                alt={lightboxImage.caption || lightboxImage.name}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[80vh] object-contain bg-black"
+              />
+              {(lightboxImage.caption || lightboxImage.name) && (
+                <div className="px-5 py-3 text-sm font-serif italic text-stone-300 border-t border-stone-800">
+                  {lightboxImage.caption || lightboxImage.name}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Interaction Bar: Likes + Bookmarks */}
         <div className="max-w-2xl mx-auto pt-8 border-t border-stone-200 dark:border-stone-800 space-y-4">
@@ -600,6 +808,7 @@ export function PostReaderView({
                   >
                     <CommentRow
                       comment={comment}
+                      liveProfile={liveProfiles.get(comment.authorId)}
                       currentUserId={user?.uid}
                       isAdmin={isAdmin}
                       isEditing={editingId === comment.id}
@@ -615,7 +824,14 @@ export function PostReaderView({
                       }}
                       onSaveEdit={() => handleSaveEdit(comment)}
                       onDelete={() => handleDeleteComment(comment)}
-                      onReply={() => setReplyTarget(comment)}
+                      onReply={() =>
+                        setReplyTarget({
+                          ...comment,
+                          authorName:
+                            liveProfiles.get(comment.authorId)?.displayName ||
+                            comment.authorName,
+                        })
+                      }
                     />
 
                     {replies.length > 0 && (
@@ -627,6 +843,7 @@ export function PostReaderView({
                           >
                             <CommentRow
                               comment={reply}
+                              liveProfile={liveProfiles.get(reply.authorId)}
                               currentUserId={user?.uid}
                               isAdmin={isAdmin}
                               isEditing={editingId === reply.id}
@@ -646,7 +863,9 @@ export function PostReaderView({
                                 setReplyTarget({
                                   ...comment,
                                   authorId: reply.authorId,
-                                  authorName: reply.authorName,
+                                  authorName:
+                                    liveProfiles.get(reply.authorId)?.displayName ||
+                                    reply.authorName,
                                 })
                               }
                             />
@@ -667,6 +886,7 @@ export function PostReaderView({
 
 interface CommentRowProps {
   comment: PostComment;
+  liveProfile?: { displayName: string; avatarUrl: string };
   currentUserId?: string;
   isAdmin: boolean;
   isEditing: boolean;
@@ -681,6 +901,7 @@ interface CommentRowProps {
 
 function CommentRow({
   comment,
+  liveProfile,
   currentUserId,
   isAdmin,
   isEditing,
@@ -694,15 +915,17 @@ function CommentRow({
 }: CommentRowProps) {
   const canEdit = currentUserId === comment.authorId;
   const canDelete = currentUserId === comment.authorId || isAdmin;
+  const authorName = liveProfile?.displayName || comment.authorName;
+  const authorAvatar = liveProfile ? liveProfile.avatarUrl : comment.authorAvatar;
 
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <Avatar src={comment.authorAvatar} name={comment.authorName} size="sm" />
+          <Avatar src={authorAvatar} name={authorName} size="sm" />
           <div className="flex flex-wrap items-center gap-x-2 text-xs">
             <span className="font-semibold text-[#141413] dark:text-[#ECECE8]">
-              {comment.authorName}
+              {authorName}
             </span>
             {comment.replyToName && (
               <span className="text-stone-500 dark:text-stone-400">
